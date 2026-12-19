@@ -1,0 +1,29 @@
+name: Build Hibr release (AAB)
+on:
+  workflow_dispatch:
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+      - name: Decode upload keystore
+        run: echo "${{ secrets.HIBR_KEYSTORE_B64 }}" | base64 -d > "$RUNNER_TEMP/hibr-upload.jks"
+      - name: Build signed AAB
+        env:
+          HIBR_KEYSTORE_PATH: ${{ runner.temp }}/hibr-upload.jks
+          HIBR_KEYSTORE_PASSWORD: ${{ secrets.HIBR_KEYSTORE_PASSWORD }}
+          HIBR_KEY_ALIAS: ${{ secrets.HIBR_KEY_ALIAS }}
+          HIBR_KEY_PASSWORD: ${{ secrets.HIBR_KEY_PASSWORD }}
+        run: gradle :app:bundleRelease --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hibr-release-aab
+          path: app/build/outputs/bundle/release/*.aab

@@ -1,0 +1,5 @@
+-keepattributes *Annotation*, InnerClasses
+-dontnote kotlinx.serialization.**
+-keep,includedescriptorclasses class com.hibr.design.**$$serializer { *; }
+-keepclassmembers class com.hibr.design.** { *** Companion; }
+-keepclasseswithmembers class com.hibr.design.** { kotlinx.serialization.KSerializer serializer(...); }
