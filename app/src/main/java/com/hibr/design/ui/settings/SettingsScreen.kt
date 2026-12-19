@@ -87,7 +87,7 @@ fun SettingsScreen(onBack: () -> Unit, onPremium: () -> Unit) {
             SettingRow(label = stringResource(R.string.contact_support), sub = Config.SUPPORT_EMAIL) { ctx.sendEmail(Config.SUPPORT_EMAIL) }
             SettingRow(label = stringResource(R.string.licenses), sub = stringResource(R.string.licenses_sub)) { showLicenses = true }
             if (Entitlements.isDebug(ctx)) {
-                Row(
+                SettingRow(
                     label = stringResource(R.string.debug_unlock), sub = stringResource(R.string.debug_unlock_sub),
                     trailing = {
                         Switch(checked = Entitlements.debugUnlock, onCheckedChange = { Entitlements.setDebugUnlock(ctx, it) })
