@@ -166,25 +166,6 @@ fun EditorScreen(initial: Doc, onClose: () -> Unit, onPaywall: () -> Unit) {
         }
     }
 
-    fun requestVideo(opt: VideoOptions) {
-        val gate = Entitlements.gateFor(opt.tier)
-        when {
-            gate == Entitlements.Gate.FREE || Entitlements.hasFullAccess -> runVideo(opt)
-            gate == Entitlements.Gate.PREMIUM -> {
-                sheet = null
-                onPaywall()
-            }
-            else -> {
-                val act = context.findActivity()
-                if (act == null || !AdManager.isOnline(context)) {
-                    toast(R.string.need_internet_ad)
-                } else {
-                    AdManager.showRewarded(act, onEarned = { runVideo(opt) }, onFail = { toast(R.string.ad_unavailable) })
-                }
-            }
-        }
-    }
-
     fun runVideo(opt: VideoOptions) {
         sheet = null
         previewing = false
@@ -204,6 +185,25 @@ fun EditorScreen(initial: Doc, onClose: () -> Unit, onPaywall: () -> Unit) {
                 if (uri != null) saved = uri to "video/mp4" else toast(R.string.save_failed)
             } else if (r.exceptionOrNull() !is VideoExporter.Cancelled) {
                 toast(R.string.export_failed)
+            }
+        }
+    }
+
+    fun requestVideo(opt: VideoOptions) {
+        val gate = Entitlements.gateFor(opt.tier)
+        when {
+            gate == Entitlements.Gate.FREE || Entitlements.hasFullAccess -> runVideo(opt)
+            gate == Entitlements.Gate.PREMIUM -> {
+                sheet = null
+                onPaywall()
+            }
+            else -> {
+                val act = context.findActivity()
+                if (act == null || !AdManager.isOnline(context)) {
+                    toast(R.string.need_internet_ad)
+                } else {
+                    AdManager.showRewarded(act, onEarned = { runVideo(opt) }, onFail = { toast(R.string.ad_unavailable) })
+                }
             }
         }
     }
