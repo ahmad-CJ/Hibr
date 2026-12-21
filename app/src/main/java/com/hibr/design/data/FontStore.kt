@@ -52,15 +52,15 @@ class FontStore(private val ctx: Context) {
     var downloading by mutableStateOf<Map<String, Float>>(emptyMap())
         private set
 
-    val appFonts: List<Item> = loadCatalog()
-
-    var userFonts by mutableStateOf(loadUserFonts())
+    /** فهرس الخطوط: المدمج + المحدّث من Cloudflare (يُحدَّث بدون تحديث التطبيق). */
+    var appFonts by mutableStateOf(loadCatalog())
         private set
 
-    private fun loadCatalog(): List<Item> = try {
-        val text = ctx.assets.open("fonts/fonts.json").bufferedReader().use { it.readText() }
+    private val catalogFile = File(ctx.filesDir, "fontcatalog.json")
+
+    private fun parseCatalog(text: String): List<Item> {
         val arr = JSONArray(text)
-        (0 until arr.length()).map {
+        return (0 until arr.length()).map {
             val o = arr.getJSONObject(it)
             Item(
                 "asset:" + o.getString("id"), o.getString("name"), o.getString("family"),
@@ -68,8 +68,39 @@ class FontStore(private val ctx: Context) {
                 o.optBoolean("r", false), o.optLong("size", 0L), o.optString("sha", ""),
             )
         }
-    } catch (e: Throwable) {
-        emptyList()
+    }
+
+    private fun loadCatalog(): List<Item> {
+        val base = try {
+            parseCatalog(ctx.assets.open("fonts/fonts.json").bufferedReader().use { it.readText() })
+        } catch (e: Throwable) {
+            emptyList()
+        }
+        val cached = try {
+            if (File(ctx.filesDir, "fontcatalog.json").exists()) parseCatalog(File(ctx.filesDir, "fontcatalog.json").readText()) else emptyList()
+        } catch (e: Throwable) {
+            emptyList()
+        }
+        val ids = base.map { it.id }.toHashSet()
+        return base + cached.filter { it.id !in ids }
+    }
+
+    /** يجلب أحدث فهرس للخطوط من Cloudflare (في الخلفية). يفشل بصمت إن لم يتوفر إنترنت. */
+    suspend fun refreshCatalog() = withContext(Dispatchers.IO) {
+        try {
+            val conn = URL("${Config.FONTS_BASE_URL}/fonts/fonts.json").openConnection() as HttpURLConnection
+            conn.connectTimeout = 8_000
+            conn.readTimeout = 15_000
+            if (conn.responseCode == 200) {
+                val text = conn.inputStream.bufferedReader().use { it.readText() }
+                parseCatalog(text) // تحقق من الصلاحية قبل الحفظ
+                catalogFile.writeText(text)
+                val merged = loadCatalog()
+                withContext(Dispatchers.Main) { appFonts = merged }
+            }
+            conn.disconnect()
+        } catch (_: Throwable) {
+        }
     }
 
     private fun loadUserFonts(): List<Item> =

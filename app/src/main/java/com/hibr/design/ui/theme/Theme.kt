@@ -1,6 +1,7 @@
 package com.hibr.design.ui.theme
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -62,5 +63,8 @@ private val Scheme = darkColorScheme(
 
 @Composable
 fun HibrTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = Scheme, typography = HibrTypography, content = content)
+    MaterialTheme(colorScheme = Scheme, typography = HibrTypography) {
+        // لون محتوى افتراضي فاتح: يمنع ظهور نصوص سوداء على الخلفية الداكنة
+        Surface(color = Ink0, contentColor = TextHi, content = content)
+    }
 }

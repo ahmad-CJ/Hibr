@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.media.Image
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import com.hibr.design.data.Services
@@ -23,6 +24,9 @@ enum class VideoTier(val shortSide: Int, val mbps: Int) {
 
 class VideoOptions(val tier: VideoTier, val fps: Int, val durationSec: Float)
 
+/** ملف الفيديو الناتج مع الأبعاد الفعلية (قد تقلّ عن المطلوب إن لم يدعمها الجهاز). */
+class VideoResult(val file: File, val width: Int, val height: Int, val requestedW: Int, val requestedH: Int)
+
 /**
  * مصدّر الفيديو: يرسم كل فريم بنفس محرك الرسم ويكتبه بتوقيت دقيق (30 أو 60 فريم/ث ثابتة)
  * بترميز H.264، مع صوت AAC اختياري. لا يعتمد على تسجيل الشاشة إطلاقًا.
@@ -38,16 +42,43 @@ object VideoExporter {
 
     private fun even(v: Float): Int = max(2, (v / 2f).roundToInt() * 2)
 
-    private fun startEncoder(w: Int, h: Int, fps: Int, bitrate: Int): MediaCodec? {
-        val fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
+    private class Choice(val name: String, val w: Int, val h: Int, val bitrate: Int)
+
+    private fun alignDown(v: Int, a: Int): Int = max(2, v / a * a)
+
+    /** مرشّحو المشفّر بالترتيب: من الدقة المطلوبة نزولًا حسب قدرات الجهاز الفعلية. */
+    private fun candidates(reqW: Int, reqH: Int, fps: Int, bitrate: Int): List<Choice> {
+        val out = ArrayList<Choice>()
+        val infos = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+            .filter { it.isEncoder && it.supportedTypes.any { t -> t.equals(MediaFormat.MIMETYPE_VIDEO_AVC, true) } }
+            .sortedBy { if (it.name.startsWith("OMX.google") || it.name.startsWith("c2.android")) 1 else 0 }
+        for (k in floatArrayOf(1f, 0.9f, 0.8f, 0.7f, 0.6f, 0.5f, 0.4f)) {
+            for (info in infos) {
+                try {
+                    val caps = info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC).videoCapabilities ?: continue
+                    val w = alignDown(even(reqW * k), max(2, caps.widthAlignment))
+                    val h = alignDown(even(reqH * k), max(2, caps.heightAlignment))
+                    if (caps.isSizeSupported(w, h) && caps.areSizeAndRateSupported(w, h, fps.toDouble())) {
+                        val br = caps.bitrateRange.clamp((bitrate * k * k).toInt())
+                        out += Choice(info.name, w, h, br)
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }
+        return out
+    }
+
+    private fun startEncoder(c: Choice, fps: Int): MediaCodec? {
+        val fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, c.w, c.h).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
-            setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
+            setInteger(MediaFormat.KEY_BIT_RATE, c.bitrate)
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
         }
         var codec: MediaCodec? = null
         return try {
-            codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            codec = MediaCodec.createByCodecName(c.name)
             codec.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             codec.start()
             codec
@@ -57,6 +88,16 @@ object VideoExporter {
         }
     }
 
+    /** هل يوجد في التصميم أي حركة عند الزمن t؟ (إن لم يوجد نعيد استخدام الفريم السابق ونوفّر المعالجة) */
+    private fun hasMotion(doc: Doc, t: Float): Boolean {
+        for (l in doc.layers) {
+            if (l.hidden) continue
+            if (l.animLoop != "none") return true
+            if (l.animIn != "none" && t < l.animDelay + l.animDur + 0.05f) return true
+        }
+        return false
+    }
+
     /** يرجع ملف MP4 مؤقتًا في cacheDir. يُستدعى من خيط خلفي. */
     fun export(
         ctx: Context,
@@ -64,21 +105,21 @@ object VideoExporter {
         opt: VideoOptions,
         isCancelled: () -> Boolean,
         onProgress: (Float) -> Unit,
-    ): File {
+    ): VideoResult {
         val fps = opt.fps
         val total = max(1, (opt.durationSec * fps).roundToInt())
         val durationUs = total * 1_000_000L / fps
 
         val f0 = opt.tier.shortSide.toFloat() / min(doc.width, doc.height)
+        val reqW = even(doc.width * f0)
+        val reqH = even(doc.height * f0)
+        val baseBitrate = (opt.tier.mbps * 1_000_000.0 * (fps / 30.0)).toInt().coerceIn(1_000_000, 80_000_000)
         var found: MediaCodec? = null
         var w = 0
         var h = 0
-        for (k in floatArrayOf(1f, 0.75f, 0.5f)) {
-            w = even(doc.width * f0 * k)
-            h = even(doc.height * f0 * k)
-            val bitrate = (opt.tier.mbps * 1_000_000.0 * (fps / 30.0) * k * k).toInt().coerceAtLeast(1_000_000)
-            found = startEncoder(w, h, fps, bitrate)
-            if (found != null) break
+        for (c in candidates(reqW, reqH, fps, baseBitrate)) {
+            found = startEncoder(c, fps)
+            if (found != null) { w = c.w; h = c.h; break }
         }
         val codec: MediaCodec = found ?: throw IllegalStateException("no encoder")
 
@@ -114,6 +155,7 @@ object VideoExporter {
         }
 
         var ok = false
+        var lastStatic = false
         try {
             var frame = 0
             var eosSent = false
@@ -125,12 +167,17 @@ object VideoExporter {
                     if (idx >= 0) {
                         val pts = frame * 1_000_000L / fps
                         if (frame < total) {
-                            canvas.save()
-                            canvas.scale(sx, sy)
-                            renderer.draw(canvas, doc, frame.toFloat() / fps)
-                            canvas.restore()
-                            bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-                            toYuv(pixels, w, h, yP, uP, vP)
+                            val t = frame.toFloat() / fps
+                            val moving = hasMotion(doc, t)
+                            if (moving || !lastStatic || frame == 0) {
+                                canvas.save()
+                                canvas.scale(sx, sy)
+                                renderer.draw(canvas, doc, t)
+                                canvas.restore()
+                                bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+                                toYuv(pixels, w, h, yP, uP, vP)
+                            }
+                            lastStatic = !moving
                             val img = codec.getInputImage(idx)
                             if (img != null) fillImage(img, w, h, yP, uP, vP)
                             codec.queueInputBuffer(idx, 0, w * h * 3 / 2, pts, 0)
@@ -179,7 +226,7 @@ object VideoExporter {
         }
         if (!ok) throw IllegalStateException("muxer failed")
         onProgress(1f)
-        return outFile
+        return VideoResult(outFile, w, h, reqW, reqH)
     }
 
     /** ARGB -> YUV420 (BT.709، نطاق محدود)، بتوازي على الأسطر. */

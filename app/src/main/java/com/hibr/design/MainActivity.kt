@@ -19,15 +19,21 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.layout.Box
 import com.hibr.design.data.AdManager
 import com.hibr.design.data.BillingManager
+import com.hibr.design.data.Lang
 import com.hibr.design.data.Services
 import com.hibr.design.model.Doc
 import com.hibr.design.ui.editor.EditorScreen
 import com.hibr.design.ui.home.HomeScreen
+import com.hibr.design.ui.onboarding.OnboardingScreen
 import com.hibr.design.ui.paywall.PaywallScreen
 import com.hibr.design.ui.settings.SettingsScreen
 import com.hibr.design.ui.theme.HibrTheme
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(Lang.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Services.init(applicationContext)
@@ -58,6 +64,16 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun HibrApp() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences("hibr_prefs", android.content.Context.MODE_PRIVATE) }
+    var onboarded by remember { mutableStateOf(prefs.getBoolean("onboarded", false)) }
+    if (!onboarded) {
+        OnboardingScreen(onDone = {
+            prefs.edit().putBoolean("onboarded", true).apply()
+            onboarded = true
+        })
+        return
+    }
     var editing by remember { mutableStateOf<Doc?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
     var showSettings by remember { mutableStateOf(false) }

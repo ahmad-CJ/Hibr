@@ -93,6 +93,10 @@ object AdManager {
     val canRequestAds: Boolean
         get() = initialized.get()
 
+    /** حالة الإعلانات للتشخيص (تظهر في الإعدادات بنسخ debug). */
+    fun status(): String =
+        "init=${initialized.get()} rewarded=${rewarded != null} interstitial=${interstitial != null} premium=${BillingManager.isPremium} testIds=$debug"
+
     fun privacyOptionsRequired(activity: Activity): Boolean =
         UserMessagingPlatform.getConsentInformation(activity).privacyOptionsRequirementStatus ==
             ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED

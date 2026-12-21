@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.pdf.PdfDocument
-import android.net.Uri
 import com.hibr.design.data.Services
 import com.hibr.design.model.Doc
 import java.io.File
@@ -13,8 +12,8 @@ import java.io.FileOutputStream
 object Exporter {
     private fun renderer() = Renderer(Services.fonts) { Services.images.getBlocking(it) }
 
-    /** PNG بدقة المستند الكاملة. يعمل في خيط خلفي. */
-    fun exportPng(ctx: Context, doc: Doc): Uri? {
+    /** PNG مؤقت بدقة المستند الكاملة. يعمل في خيط خلفي. */
+    fun pngFile(ctx: Context, doc: Doc): File? {
         var bmp: Bitmap? = null
         val tmp = File(ctx.cacheDir, "hibr_${System.currentTimeMillis()}.png")
         return try {
@@ -22,17 +21,17 @@ object Exporter {
             bmp = b
             renderer().draw(Canvas(b), doc)
             FileOutputStream(tmp).use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            MediaSaver.savePng(ctx, tmp)
+            tmp
         } catch (e: Throwable) {
+            tmp.delete()
             null
         } finally {
             bmp?.recycle()
-            tmp.delete()
         }
     }
 
-    /** PDF بصفحة واحدة، بحجم مناسب للطباعة (150 نقطة/إنش). النصوص تبقى نصوصًا قابلة للتكبير. */
-    fun exportPdf(ctx: Context, doc: Doc): Uri? {
+    /** PDF مؤقت بصفحة واحدة (150 نقطة/إنش). النصوص تبقى نصوصًا قابلة للتكبير. */
+    fun pdfFile(ctx: Context, doc: Doc): File? {
         val tmp = File(ctx.cacheDir, "hibr_${System.currentTimeMillis()}.pdf")
         val pdf = PdfDocument()
         return try {
@@ -45,12 +44,12 @@ object Exporter {
             renderer().draw(c, doc)
             pdf.finishPage(page)
             FileOutputStream(tmp).use { pdf.writeTo(it) }
-            MediaSaver.savePdf(ctx, tmp)
+            tmp
         } catch (e: Throwable) {
+            tmp.delete()
             null
         } finally {
             pdf.close()
-            tmp.delete()
         }
     }
 }

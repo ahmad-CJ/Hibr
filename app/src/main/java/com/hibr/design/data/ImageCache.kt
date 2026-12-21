@@ -84,6 +84,15 @@ class ImageCache(private val ctx: Context) {
         return s
     }
 
+    /** يحفظ صورة (بخلفية شفافة مثلًا) كـ PNG في مساحة التطبيق ويرجع مسارها. */
+    fun saveBitmap(bmp: Bitmap): Imported? = try {
+        val file = File(dir, UUID.randomUUID().toString() + ".png")
+        FileOutputStream(file).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        Imported(file.absolutePath, bmp.width, bmp.height)
+    } catch (e: Throwable) {
+        null
+    }
+
     /** ينسخ الصورة المختارة إلى مساحة التطبيق بحجم معقول (حتى 2560 بكسل) ويصحّح اتجاهها. */
     fun import(uri: Uri): Imported? = try {
         val resolver = ctx.contentResolver

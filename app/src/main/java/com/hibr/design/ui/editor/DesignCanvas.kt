@@ -9,9 +9,9 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -21,7 +21,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
 import com.hibr.design.data.Services
 import com.hibr.design.engine.Geometry
 import com.hibr.design.engine.IconStore
@@ -50,6 +49,10 @@ private enum class Mode { NONE, MOVE, RESIZE, ROTATE, BG }
 private fun rotateHandleDoc(l: Layer, offsetDoc: Float): Pair<Float, Float> =
     Geometry.localToDoc(l, 0f, -l.h / 2f - offsetDoc)
 
+/** منطقة السلة (سحب العنصر إليها يحذفه): أسفل منتصف اللوحة. */
+const val TRASH_W_DP = 150f
+const val TRASH_H_DP = 84f
+
 @Composable
 fun DesignCanvas(
     state: EditorState,
@@ -57,6 +60,8 @@ fun DesignCanvas(
     modifier: Modifier = Modifier,
     time: Float = Float.MAX_VALUE,
     previewing: Boolean = false,
+    pickMode: Boolean = false,
+    onPickPoint: (Float, Float) -> Unit = { _, _ -> },
 ) {
     val density = LocalDensity.current.density
     val padPx = 20f * density
@@ -66,16 +71,30 @@ fun DesignCanvas(
     Canvas(
         modifier
             .fillMaxSize()
-            .pointerInput(state, previewing) {
+            .pointerInput(state, previewing, pickMode) {
                 if (previewing) return@pointerInput
                 val slop = viewConfiguration.touchSlop
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val fit = fitFor(size, state.doc, padPx)
                     val p0 = down.position
+
+                    if (pickMode) {
+                        down.consume()
+                        var last = p0
+                        do {
+                            val ev = awaitPointerEvent(PointerEventPass.Main)
+                            ev.changes.firstOrNull()?.let { last = it.position }
+                            ev.changes.forEach { it.consume() }
+                        } while (ev.changes.any { it.pressed })
+                        val d = fit.toDoc(last)
+                        onPickPoint(d.x, d.y)
+                        return@awaitEachGesture
+                    }
+
                     var mode = Mode.NONE
                     val sel = state.selected
-                    if (sel != null) {
+                    if (sel != null && !sel.locked) {
                         val rh = rotateHandleDoc(sel, rotateOffsetPx / fit.s)
                         val rs = fit.toScreen(rh.first, rh.second)
                         if (hypot(p0.x - rs.x, p0.y - rs.y) <= handleTouch) {
@@ -105,6 +124,9 @@ fun DesignCanvas(
                     val dist0 = hypot(p0.x - centerScreen.x, p0.y - centerScreen.y).coerceAtLeast(1f)
                     var moved = false
                     var total = Offset.Zero
+                    var over = false
+                    val trashW = TRASH_W_DP * density
+                    val trashH = TRASH_H_DP * density
                     down.consume()
                     do {
                         val event = awaitPointerEvent(PointerEventPass.Main)
@@ -121,7 +143,13 @@ fun DesignCanvas(
                                     apply = total
                                 }
                                 if (moved) {
-                                    state.transformSelected(apply.x / fit.s, apply.y / fit.s, zoom, rot)
+                                    state.dragging = true
+                                    state.transformSelected(apply.x / fit.s, apply.y / fit.s, zoom, rot, 8f * density / fit.s)
+                                    val p = event.changes.firstOrNull()?.position
+                                    if (p != null && event.changes.count { it.pressed } == 1) {
+                                        over = p.y > size.height - trashH && abs(p.x - size.width / 2f) < trashW / 2f
+                                        state.overTrash = over
+                                    }
                                 }
                             }
                             Mode.RESIZE -> {
@@ -151,7 +179,14 @@ fun DesignCanvas(
                         event.changes.forEach { if (it.positionChanged()) it.consume() }
                     } while (event.changes.any { it.pressed })
                     if (mode == Mode.BG && !moved) state.select(null)
-                    state.finish()
+                    if (mode == Mode.MOVE && moved && over) {
+                        state.deleteSelectedAfterGesture()
+                    } else {
+                        state.finish()
+                    }
+                    state.dragging = false
+                    state.overTrash = false
+                    state.clearGuides()
                 }
             }
     ) {
@@ -180,8 +215,21 @@ fun DesignCanvas(
             nc.restore()
         }
 
-        val sel = if (previewing) null else state.selected
-        if (sel != null) {
+        // أدلة المحاذاة
+        if (state.guideV) {
+            val x = fit.ox + w / 2f
+            drawLine(Rose, Offset(x, fit.oy), Offset(x, fit.oy + h), strokeWidth = 1.2f * density)
+        }
+        if (state.guideH) {
+            val y = fit.oy + h / 2f
+            drawLine(Rose, Offset(fit.ox, y), Offset(fit.ox + w, y), strokeWidth = 1.2f * density)
+        }
+
+        val sel = if (previewing || pickMode) null else state.selected
+        if (sel != null && !state.dragging) {
+            drawSelection(sel, fit, density, rotateOffsetPx)
+        } else if (sel != null) {
+            // أثناء السحب نرسم الإطار فقط
             val pts = Geometry.corners(sel).map { fit.toScreen(it.first, it.second) }
             val outline = Path().apply {
                 moveTo(pts[0].x, pts[0].y)
@@ -189,21 +237,31 @@ fun DesignCanvas(
                 close()
             }
             drawPath(outline, Color.White, style = Stroke(width = 1.6f * density))
-            drawPath(outline, Rose.copy(alpha = 0.9f), style = Stroke(width = 1f * density))
-            // مقبض الدوران
-            val topMid = fit.toScreen(
-                Geometry.localToDoc(sel, 0f, -sel.h / 2f).first,
-                Geometry.localToDoc(sel, 0f, -sel.h / 2f).second,
-            )
-            val rh = rotateHandleDoc(sel, rotateOffsetPx / fit.s)
-            val rs = fit.toScreen(rh.first, rh.second)
-            drawLine(Color.White.copy(alpha = 0.8f), topMid, rs, strokeWidth = 1.2f * density)
-            drawCircle(Gold, radius = 11f * density, center = rs)
-            drawCircle(Color(0xFF17143A), radius = 4f * density, center = rs)
-            for (p in pts) {
-                drawCircle(Color.White, radius = 9f * density, center = p)
-                drawCircle(Rose, radius = 6f * density, center = p)
-            }
         }
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSelection(
+    sel: Layer, fit: Fit, density: Float, rotateOffsetPx: Float,
+) {
+    val pts = Geometry.corners(sel).map { fit.toScreen(it.first, it.second) }
+    val outline = Path().apply {
+        moveTo(pts[0].x, pts[0].y)
+        for (i in 1..3) lineTo(pts[i].x, pts[i].y)
+        close()
+    }
+    drawPath(outline, Color.White, style = Stroke(width = 1.6f * density))
+    drawPath(outline, Rose.copy(alpha = 0.9f), style = Stroke(width = 1f * density))
+    if (sel.locked) return
+    val tm = Geometry.localToDoc(sel, 0f, -sel.h / 2f)
+    val topMid = fit.toScreen(tm.first, tm.second)
+    val rh = rotateHandleDoc(sel, rotateOffsetPx / fit.s)
+    val rs = fit.toScreen(rh.first, rh.second)
+    drawLine(Color.White.copy(alpha = 0.8f), topMid, rs, strokeWidth = 1.2f * density)
+    drawCircle(Gold, radius = 11f * density, center = rs)
+    drawCircle(Color(0xFF17143A), radius = 4f * density, center = rs)
+    for (p in pts) {
+        drawCircle(Color.White, radius = 9f * density, center = p)
+        drawCircle(Rose, radius = 6f * density, center = p)
     }
 }

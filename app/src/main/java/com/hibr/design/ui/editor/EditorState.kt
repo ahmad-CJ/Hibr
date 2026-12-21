@@ -143,14 +143,95 @@ class EditorState(initial: Doc, private val measure: (Layer) -> Float) {
         }
     }
 
-    fun transformSelected(dx: Float, dy: Float, zoom: Float, rotDeg: Float) {
+    /** أدلة المحاذاة الظاهرة أثناء السحب (منتصف الصفحة). */
+    var guideV by mutableStateOf(false)
+    var guideH by mutableStateOf(false)
+
+    /** السحب لسلة المحذوفات. */
+    var dragging by mutableStateOf(false)
+    var overTrash by mutableStateOf(false)
+
+    fun transformSelected(dx: Float, dy: Float, zoom: Float, rotDeg: Float, snap: Float = 0f) {
         val id = selectedId ?: return
+        val d = doc
+        var gv = false
+        var gh = false
         updateLive(id) {
             var l = it.copy(cx = it.cx + dx, cy = it.cy + dy, rotation = it.rotation + rotDeg)
             if (zoom != 1f) l = scaleLayer(l, zoom)
+            if (snap > 0f && zoom == 1f && rotDeg == 0f) {
+                if (kotlin.math.abs(l.cx - d.width / 2f) < snap) { l = l.copy(cx = d.width / 2f); gv = true }
+                if (kotlin.math.abs(l.cy - d.height / 2f) < snap) { l = l.copy(cy = d.height / 2f); gh = true }
+            }
             l
         }
+        guideV = gv
+        guideH = gh
     }
+
+    /** حذف العنصر المسحوب إلى السلة كخطوة تراجع واحدة تعيده لمكانه الأصلي. */
+    fun deleteSelectedAfterGesture() {
+        val id = selectedId ?: return
+        val base = gestureBase
+        gestureBase = null
+        if (base != null) {
+            pushUndo(base)
+            redoStack.clear()
+        }
+        doc = doc.copy(layers = doc.layers.filterNot { it.id == id })
+        selectedId = null
+        flags()
+    }
+
+    fun clearGuides() {
+        guideV = false
+        guideH = false
+    }
+
+    fun toggleHidden(id: String) = act { d -> d.copy(layers = d.layers.map { if (it.id == id) it.copy(hidden = !it.hidden) else it }) }
+
+    fun toggleLocked(id: String) = act { d -> d.copy(layers = d.layers.map { if (it.id == id) it.copy(locked = !it.locked) else it }) }
+
+    fun deleteLayer(id: String) {
+        act { d -> d.copy(layers = d.layers.filterNot { it.id == id }) }
+        if (selectedId == id) selectedId = null
+    }
+
+    /** ينقل طبقة إلى موضع جديد في الترتيب (0 = أسفل الكل). */
+    fun moveLayerTo(id: String, newIndex: Int) {
+        act { d ->
+            val i = d.layers.indexOfFirst { it.id == id }
+            val j = newIndex.coerceIn(0, d.layers.size - 1)
+            if (i < 0 || i == j) d
+            else {
+                val m = d.layers.toMutableList()
+                val item = m.removeAt(i)
+                m.add(j, item)
+                d.copy(layers = m)
+            }
+        }
+    }
+
+    fun flipSelected() {
+        val id = selectedId ?: return
+        update(id) { it.copy(flipX = !it.flipX) }
+    }
+
+    /** محاذاة العنصر المحدد إلى الصفحة. h: -1 بداية، 0 وسط، 1 نهاية. v: نفس الشيء. */
+    fun alignSelected(h: Int?, v: Int?) {
+        val id = selectedId ?: return
+        val d = doc
+        update(id) { l ->
+            var x = l.cx
+            var y = l.cy
+            // نستخدم الصندوق غير المدوّر للتقريب
+            if (h != null) x = when (h) { -1 -> l.w / 2f; 1 -> d.width - l.w / 2f; else -> d.width / 2f }
+            if (v != null) y = when (v) { -1 -> l.h / 2f; 1 -> d.height - l.h / 2f; else -> d.height / 2f }
+            l.copy(cx = x, cy = y)
+        }
+    }
+
+    fun rename(name: String) = act { it.copy(name = name.ifBlank { it.name }) }
 
     fun resizeFrom(base: Layer, factor: Float) {
         updateLive(base.id) { cur -> scaleLayer(base, factor).copy(cx = cur.cx, cy = cur.cy, rotation = cur.rotation) }

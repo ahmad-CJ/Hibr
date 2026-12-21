@@ -33,7 +33,10 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.IconButton
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -82,6 +85,7 @@ fun HomeScreen(onOpen: (Doc) -> Unit, refreshKey: Int, onSettings: () -> Unit, o
     var projects by remember { mutableStateOf<List<Doc>>(emptyList()) }
     var toDelete by remember { mutableStateOf<Doc?>(null) }
     var tplCat by remember { mutableStateOf("") }
+    var showCustom by remember { mutableStateOf(false) }
     LaunchedEffect(refreshKey) {
         projects = withContext(Dispatchers.IO) { Services.projects.list() }
     }
@@ -101,18 +105,30 @@ fun HomeScreen(onOpen: (Doc) -> Unit, refreshKey: Int, onSettings: () -> Unit, o
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(stringResource(R.string.new_design), style = MaterialTheme.typography.titleLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SizeCard(Modifier.weight(1f), stringResource(R.string.size_story), "1080×1920", DocSizes.STORY) {
-                            onOpen(blankDoc(untitled, DocSizes.STORY))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        item {
+                            Column(
+                                Modifier
+                                    .width(112.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(HibrGradient)
+                                    .clickable { showCustom = true }
+                                    .padding(vertical = 14.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(Icons.Rounded.Add, null, tint = Color(0xFF17143A), modifier = Modifier.size(46.dp))
+                                Text(stringResource(R.string.custom_size), color = Color(0xFF17143A), style = MaterialTheme.typography.labelLarge)
+                                Text("W × H", color = Color(0xFF17143A).copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall)
+                            }
                         }
-                        SizeCard(Modifier.weight(1f), stringResource(R.string.size_post), "1080×1080", DocSizes.POST) {
-                            onOpen(blankDoc(untitled, DocSizes.POST))
-                        }
-                        SizeCard(Modifier.weight(1f), stringResource(R.string.size_landscape), "1920×1080", DocSizes.LANDSCAPE) {
-                            onOpen(blankDoc(untitled, DocSizes.LANDSCAPE))
-                        }
-                        SizeCard(Modifier.weight(1f), stringResource(R.string.size_a4), "1240×1754", DocSizes.A4) {
-                            onOpen(blankDoc(untitled, DocSizes.A4))
+                        items(DocSizes.presets, key = { it.id }) { pr ->
+                            SizeCard(
+                                Modifier.width(112.dp),
+                                if (isArabic) pr.ar else pr.en,
+                                "${pr.w}×${pr.h}",
+                                pr.w to pr.h,
+                            ) { onOpen(blankDoc(if (isArabic) pr.ar else pr.en, pr.w to pr.h)) }
                         }
                     }
                 }
@@ -158,6 +174,16 @@ fun HomeScreen(onOpen: (Doc) -> Unit, refreshKey: Int, onSettings: () -> Unit, o
                 }
             }
         }
+    }
+
+    if (showCustom) {
+        CustomSizeDialog(
+            onDismiss = { showCustom = false },
+            onCreate = { w, h ->
+                showCustom = false
+                onOpen(blankDoc(untitled, w to h))
+            },
+        )
     }
 
     val d = toDelete
@@ -329,3 +355,41 @@ private fun thumbOf(path: String): String =
     if (path.startsWith("asset:images/") && path.endsWith(".jpg") && !path.endsWith("_t.jpg"))
         path.removeSuffix(".jpg") + "_t.jpg"
     else path
+
+@Composable
+private fun CustomSizeDialog(onDismiss: () -> Unit, onCreate: (Int, Int) -> Unit) {
+    var w by remember { mutableStateOf("1080") }
+    var h by remember { mutableStateOf("1080") }
+    val wi = w.toIntOrNull()
+    val hi = h.toIntOrNull()
+    val valid = wi != null && hi != null && wi in 100..8000 && hi in 100..8000
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Ink1,
+        title = { Text(stringResource(R.string.custom_size), color = TextHi) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(stringResource(R.string.custom_size_hint), color = TextLo, style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = w, onValueChange = { w = it.filter(Char::isDigit).take(4) },
+                        label = { Text(stringResource(R.string.width_px)) }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = h, onValueChange = { h = it.filter(Char::isDigit).take(4) },
+                        label = { Text(stringResource(R.string.height_px)) }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (!valid) Text(stringResource(R.string.custom_size_range), color = Rose, style = MaterialTheme.typography.labelSmall)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { if (valid) onCreate(wi!!, hi!!) }, enabled = valid) { Text(stringResource(R.string.create)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel), color = TextLo) } },
+    )
+}

@@ -41,6 +41,7 @@ object Geometry {
     fun hitTest(doc: Doc, x: Float, y: Float, pad: Float): Layer? {
         for (i in doc.layers.indices.reversed()) {
             val l = doc.layers[i]
+            if (l.hidden || l.locked) continue
             if (hit(l, x, y, pad)) return l
         }
         return null

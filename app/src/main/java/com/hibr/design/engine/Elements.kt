@@ -39,6 +39,8 @@ object Elements {
         ElementCat("symbols", "رموز", "Symbols"),
         ElementCat("bubbles", "فقاعات وشرائط", "Bubbles & banners"),
         ElementCat("lines", "خطوط وفواصل", "Lines"),
+        ElementCat("ornaments", "زخارف ومندلا", "Ornaments"),
+        ElementCat("patterns", "أنماط", "Patterns"),
     )
 
     val all: List<ElementDef> by lazy { buildAll() }
@@ -243,7 +245,7 @@ object Elements {
         }
 
         // ---- أشكال حرة ----
-        for (s in 1..40) out += def("blob_$s", "blobs", "شكل حر $s", "Blob $s") { p -> blob(p, s) }
+        for (s in 1..80) out += def("blob_$s", "blobs", "شكل حر $s", "Blob $s") { p -> blob(p, s) }
 
         // ---- إطارات ----
         for ((i, t) in listOf(0.06f, 0.1f, 0.16f).withIndex()) {
@@ -402,6 +404,230 @@ object Elements {
         out += def("line_dash", "lines", "خط متقطّع", "Dashed", 8f) { p -> for (i in 0 until 6) p.addRect(-1f + i * 0.35f, -0.12f, -1f + i * 0.35f + 0.22f, 0.12f, Path.Direction.CW) }
         out += def("line_stars", "lines", "فاصل نجوم", "Star divider", 8f) { p ->
             star(p, 5, 0.45f, -0.5f, 0f, 0.35f); star(p, 5, 0.45f, 0f, 0f, 0.5f); star(p, 5, 0.45f, 0.5f, 0f, 0.35f)
+        }
+
+        // ================= زخارف ومندلا =================
+        for ((k, b) in listOf(6 to 0.18f, 8 to 0.2f, 10 to 0.22f, 12 to 0.2f, 14 to 0.16f, 16 to 0.14f)) {
+            out += def("mandala_${k}_a", "ornaments", "مندلا $k", "Mandala $k", 1f, true) { p ->
+                polar(p, 240) { t -> (1.0 - b) + b * cos(k * t) }
+                circle(p, 0f, 0f, 0.62f)
+                polar(p, 200) { t -> 0.5 * ((1.0 - b) + b * cos(k * t)) }
+                circle(p, 0f, 0f, 0.14f)
+            }
+            out += def("mandala_${k}_b", "ornaments", "مندلا نجمية $k", "Star mandala $k", 1f, true) { p ->
+                star(p, k, 0.62f)
+                circle(p, 0f, 0f, 0.56f)
+                star(p, k, 0.55f, 0f, 0f, 0.4f)
+                circle(p, 0f, 0f, 0.1f)
+            }
+        }
+        for (k in 3..10) {
+            out += def("rose_curve_$k", "ornaments", "وردة رياضية $k", "Rose curve $k") { p ->
+                val n = 360
+                for (i in 0 until n) {
+                    val t = 2 * PI * i / n
+                    val r = cos(k * t)
+                    val x = (r * cos(t)).toFloat()
+                    val y = (r * sin(t)).toFloat()
+                    if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+                }
+                p.close()
+            }
+        }
+        for ((i, spec) in listOf(2.5 to 0.12, 3.5 to 0.09, 4.5 to 0.07, 5.5 to 0.06).withIndex()) {
+            val turns = spec.first
+            val th = spec.second
+            out += def("spiral_$i", "ornaments", "حلزون ${i + 1}", "Spiral ${i + 1}") { p ->
+                val n = 160
+                val outer = ArrayList<Pair<Float, Float>>()
+                val inner = ArrayList<Pair<Float, Float>>()
+                for (j in 0..n) {
+                    val u = j.toDouble() / n
+                    val r = 0.08 + 0.9 * u
+                    val a = turns * 2 * PI * u
+                    outer += (cos(a) * (r + th)).toFloat() to (sin(a) * (r + th)).toFloat()
+                    inner += (cos(a) * max(0.02, r - th)).toFloat() to (sin(a) * max(0.02, r - th)).toFloat()
+                }
+                p.moveTo(outer[0].first, outer[0].second)
+                for (q in outer) p.lineTo(q.first, q.second)
+                for (q in inner.reversed()) p.lineTo(q.first, q.second)
+                p.close()
+            }
+        }
+        for ((i, spec) in listOf(0.35f to 0.07f, 0.45f to 0.1f, 0.3f to 0.05f, 0.55f to 0.12f).withIndex()) {
+            val len = spec.first
+            val t = spec.second
+            out += def("frame_corners_$i", "frames", "زوايا ${i + 1}", "Corner brackets ${i + 1}") { p ->
+                for (sx in floatArrayOf(-1f, 1f)) for (sy in floatArrayOf(-1f, 1f)) {
+                    poly(p, sx, sy, sx * (1 - len), sy, sx * (1 - len), sy * (1 - t), sx * (1 - t), sy * (1 - t), sx * (1 - t), sy * (1 - len), sx, sy * (1 - len))
+                }
+            }
+        }
+        for ((i, n) in listOf(12, 16, 20, 24, 28).withIndex()) {
+            out += def("rays_$n", "ornaments", "أشعة $n", "Rays $n") { p ->
+                for (j in 0 until n) {
+                    val a = 2 * PI * j / n
+                    val d = PI / n * 0.45
+                    p.moveTo(0f, 0f)
+                    p.lineTo((cos(a - d)).toFloat(), (sin(a - d)).toFloat())
+                    p.lineTo((cos(a + d)).toFloat(), (sin(a + d)).toFloat())
+                    p.close()
+                }
+            }
+            if (i < 3) {
+                out += def("wavering_$n", "ornaments", "حلقة متموّجة $n", "Wavy ring $n", 1f, true) { p ->
+                    polar(p, 240) { t -> 0.9 + 0.1 * sin(n * t / 2) }
+                    circle(p, 0f, 0f, 0.72f)
+                }
+            }
+        }
+        for (i in 1..4) {
+            out += def("divider_orn_$i", "lines", "فاصل زخرفي ${i + 3}", "Ornate divider ${i + 3}", 8f) { p ->
+                val g = 0.08f * i
+                poly(p, -1f, -0.03f, -0.25f - g, -0.03f, -0.25f - g, 0.03f, -1f, 0.03f)
+                poly(p, 1f, -0.03f, 0.25f + g, -0.03f, 0.25f + g, 0.03f, 1f, 0.03f)
+                if (i % 2 == 0) star(p, 8, 0.5f, 0f, 0f, 0.5f) else poly(p, 0f, -0.55f, 0.35f, 0f, 0f, 0.55f, -0.35f, 0f)
+                circle(p, -0.3f - g, 0f, 0.07f)
+                circle(p, 0.3f + g, 0f, 0.07f)
+            }
+        }
+
+        // ================= إطارات إضافية =================
+        for ((i, r) in listOf(0.18f, 0.25f, 0.32f).withIndex()) {
+            out += def("ticket_$i", "frames", "تذكرة ${i + 1}", "Ticket ${i + 1}", 1.8f) { p ->
+                var a = Path()
+                a.addRect(-1f, -0.6f, 1f, 0.6f, Path.Direction.CW)
+                val c1 = Path(); circle(c1, -1f, 0f, r)
+                val c2 = Path(); circle(c2, 1f, 0f, r)
+                a = diff(a, c1)
+                a = diff(a, c2)
+                p.addPath(a)
+            }
+        }
+        for ((i, n) in listOf(16, 24, 36).withIndex()) {
+            out += def("frame_dots_$i", "frames", "إطار نقاط ${i + 1}", "Dotted ring ${i + 1}") { p ->
+                for (j in 0 until n) {
+                    val a = 2 * PI * j / n
+                    circle(p, (cos(a) * 0.9).toFloat(), (sin(a) * 0.9).toFloat(), 0.07f * 16f / n.toFloat() + 0.02f)
+                }
+            }
+        }
+        for (n in listOf(5, 6, 8, 12)) {
+            out += def("frame_starring_$n", "frames", "إطار نجمة $n", "Star frame $n", 1f, true) { p ->
+                star(p, n, 0.55f)
+                star(p, n, 0.55f, 0f, 0f, 0.8f)
+            }
+        }
+        for ((i, k) in listOf(0.88f, 0.8f, 0.7f).withIndex()) {
+            out += def("frame_heart_$i", "frames", "إطار قلب ${i + 1}", "Heart frame ${i + 1}", 1f, true) { p ->
+                heart(p, 1f)
+                val inner = Path(); heart(inner, 1f)
+                val m = Matrix(); m.setScale(k, k); inner.transform(m)
+                p.addPath(inner)
+            }
+            out += def("frame_hex_$i", "frames", "إطار سداسي ${i + 1}", "Hexagon frame ${i + 1}", 1f, true) { p ->
+                for (sc in floatArrayOf(1f, k)) {
+                    for (j in 0 until 6) {
+                        val a = -PI / 2 + j * PI / 3
+                        val x = (cos(a) * sc).toFloat(); val y = (sin(a) * sc).toFloat()
+                        if (j == 0) p.moveTo(x, y) else p.lineTo(x, y)
+                    }
+                    p.close()
+                }
+            }
+        }
+        for ((i, cut) in listOf(0.15f, 0.25f, 0.35f).withIndex()) {
+            out += def("frame_cut_$i", "frames", "إطار بزوايا مقصوصة ${i + 1}", "Cut-corner frame ${i + 1}", 1f, true) { p ->
+                poly(p, -1f + cut, -1f, 1f - cut, -1f, 1f, -1f + cut, 1f, 1f - cut, 1f - cut, 1f, -1f + cut, 1f, -1f, 1f - cut, -1f, -1f + cut)
+                val t = 0.08f
+                poly(p, -1f + cut + t, -1f + t, 1f - cut - t, -1f + t, 1f - t, -1f + cut + t, 1f - t, 1f - cut - t, 1f - cut - t, 1f - t, -1f + cut + t, 1f - t, -1f + t, 1f - cut - t, -1f + t, -1f + cut + t)
+            }
+        }
+        for ((i, bottom) in listOf(0.55f, 0.7f).withIndex()) {
+            out += def("frame_polaroid_$i", "frames", "إطار بولارويد ${i + 1}", "Polaroid ${i + 1}", 0.85f, true) { p ->
+                p.addRect(-1f, -1f, 1f, 1f, Path.Direction.CW)
+                p.addRect(-0.85f, -0.85f, 0.85f, bottom, Path.Direction.CW)
+            }
+        }
+
+        // ================= أنماط =================
+        for ((n, r) in listOf(4 to 0.55f, 6 to 0.5f, 8 to 0.45f)) {
+            out += def("pattern_dots_$n", "patterns", "نقاط $n", "Dots $n") { p ->
+                for (i in 0 until n) for (j in 0 until n) circle(p, -1f + (i + 0.5f) * 2f / n, -1f + (j + 0.5f) * 2f / n, r / n)
+            }
+            out += def("pattern_grid_$n", "patterns", "شبكة $n", "Grid $n") { p ->
+                val t = 0.04f
+                for (i in 0..n) {
+                    val c = -1f + i * 2f / n
+                    p.addRect(c - t, -1f, c + t, 1f, Path.Direction.CW)
+                    p.addRect(-1f, c - t, 1f, c + t, Path.Direction.CW)
+                }
+            }
+            out += def("pattern_stripes_$n", "patterns", "خطوط $n", "Stripes $n") { p ->
+                for (i in 0 until n) p.addRect(-1f + i * 2f / n, -1f, -1f + (i + 0.5f) * 2f / n, 1f, Path.Direction.CW)
+            }
+            out += def("pattern_checker_$n", "patterns", "رقعة $n", "Checker $n") { p ->
+                for (i in 0 until n) for (j in 0 until n) if ((i + j) % 2 == 0) {
+                    p.addRect(-1f + i * 2f / n, -1f + j * 2f / n, -1f + (i + 1) * 2f / n, -1f + (j + 1) * 2f / n, Path.Direction.CW)
+                }
+            }
+        }
+        for (n in listOf(2, 3)) {
+            out += def("pattern_stars_$n", "patterns", "نجوم متكررة $n", "Star grid $n") { p ->
+                for (i in 0 until n) for (j in 0 until n) star(p, 5, 0.45f, -1f + (i + 0.5f) * 2f / n, -1f + (j + 0.5f) * 2f / n, 0.8f / n)
+            }
+            out += def("pattern_octa_$n", "patterns", "نجوم ثمانية متكررة $n", "Octagram grid $n", 1f, true) { p ->
+                for (i in 0 until n) for (j in 0 until n) {
+                    val cx = -1f + (i + 0.5f) * 2f / n
+                    val cy = -1f + (j + 0.5f) * 2f / n
+                    star(p, 8, 0.7f, cx, cy, 0.9f / n)
+                    circle(p, cx, cy, 0.25f / n)
+                }
+            }
+        }
+        for (n in listOf(5, 8)) {
+            out += def("pattern_diag_$n", "patterns", "خطوط مائلة $n", "Diagonal stripes $n") { p ->
+                val w = 2f / n
+                for (i in 0 until n) {
+                    val x0 = -1f + i * w * 2f
+                    poly(p, x0, -1f, x0 + w, -1f, x0 + w - 2f, 1f, x0 - 2f, 1f)
+                }
+            }
+        }
+
+        // ================= رموز إضافية =================
+        out += def("pin", "symbols", "دبّوس موقع", "Location pin", 0.8f, true) { p ->
+            circle(p, 0f, -0.3f, 0.7f)
+            poly(p, -0.6f, 0.05f, 0.6f, 0.05f, 0f, 1f)
+            circle(p, 0f, -0.3f, 0.28f)
+        }
+        out += def("bookmark", "symbols", "علامة مرجعية", "Bookmark", 0.7f) { p -> poly(p, -0.8f, -1f, 0.8f, -1f, 0.8f, 1f, 0f, 0.45f, -0.8f, 1f) }
+        out += def("flag", "symbols", "علم", "Flag", 1f) { p ->
+            p.addRect(-0.9f, -1f, -0.78f, 1f, Path.Direction.CW)
+            p.moveTo(-0.78f, -0.95f)
+            p.cubicTo(-0.2f, -1.15f, 0.3f, -0.55f, 0.95f, -0.8f)
+            p.lineTo(0.95f, 0.1f)
+            p.cubicTo(0.3f, 0.35f, -0.2f, -0.25f, -0.78f, -0.05f)
+            p.close()
+        }
+        out += def("play", "symbols", "تشغيل", "Play") { p -> poly(p, -0.6f, -1f, 1f, 0f, -0.6f, 1f) }
+        out += def("circle_check", "symbols", "دائرة صح", "Check circle", 1f, true) { p ->
+            circle(p, 0f, 0f, 1f)
+            poly(p, -0.55f, 0.05f, -0.35f, -0.15f, -0.1f, 0.1f, 0.5f, -0.5f, 0.7f, -0.3f, -0.1f, 0.5f)
+        }
+        out += def("circle_plus", "symbols", "دائرة زائد", "Plus circle", 1f, true) { p ->
+            circle(p, 0f, 0f, 1f)
+            poly(p, -0.12f, -0.55f, 0.12f, -0.55f, 0.12f, -0.12f, 0.55f, -0.12f, 0.55f, 0.12f, 0.12f, 0.12f, 0.12f, 0.55f, -0.12f, 0.55f, -0.12f, 0.12f, -0.55f, 0.12f, -0.55f, -0.12f, -0.12f, -0.12f)
+        }
+        out += def("quote_close", "symbols", "علامة اقتباس", "Quote mark", 1.3f) { p ->
+            for (cx in floatArrayOf(-0.5f, 0.5f)) {
+                circle(p, cx, -0.2f, 0.42f)
+                p.moveTo(cx + 0.38f, -0.1f)
+                p.cubicTo(cx + 0.4f, 0.4f, cx, 0.8f, cx - 0.5f, 0.95f)
+                p.lineTo(cx - 0.45f, 0.75f)
+                p.cubicTo(cx - 0.1f, 0.6f, cx, 0.3f, cx - 0.05f, 0.15f)
+                p.close()
+            }
         }
         return out
     }

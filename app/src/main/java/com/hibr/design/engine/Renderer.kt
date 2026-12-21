@@ -2,6 +2,8 @@ package com.hibr.design.engine
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
@@ -20,8 +22,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * محرك الرسم الوحيد في التطبيق. نفس الدالة تُستخدم للشاشة والصور المصغّرة والتصدير،
- * وستُستخدم لاحقاً لكتابة كل فريم من الفيديو.
+ * محرك الرسم الوحيد في التطبيق. نفس الدالة تُستخدم للشاشة والصور المصغّرة والتصدير والفيديو.
  */
 class Renderer(
     private val fonts: FontStore,
@@ -42,7 +43,9 @@ class Renderer(
     /** t: زمن الحركة بالثواني. القيمة الافتراضية = الحالة النهائية الثابتة. */
     fun draw(canvas: Canvas, doc: Doc, t: Float = Float.MAX_VALUE) {
         drawBackground(canvas, doc)
-        for (l in doc.layers) drawLayer(canvas, l, doc, t)
+        for (l in doc.layers) {
+            if (!l.hidden) drawLayer(canvas, l, doc, t)
+        }
     }
 
     fun textHeight(l: Layer): Float = textEntry(l).layout.height.toFloat()
@@ -87,22 +90,34 @@ class Renderer(
         if (anim.scale != 1f) canvas.scale(anim.scale, anim.scale)
         when (l.type) {
             LayerType.TEXT -> drawText(canvas, l)
-            LayerType.SHAPE -> drawShape(canvas, l)
-            LayerType.IMAGE -> drawImage(canvas, l)
+            LayerType.SHAPE -> {
+                if (l.flipX) canvas.scale(-1f, 1f)
+                drawShape(canvas, l)
+            }
+            LayerType.IMAGE -> {
+                if (l.flipX) canvas.scale(-1f, 1f)
+                drawImage(canvas, l)
+            }
         }
         canvas.restore()
     }
 
-    private fun alphaOf(color: Int, opacity: Float): Int =
-        ((color ushr 24) * opacity.coerceIn(0f, 1f)).toInt().coerceIn(0, 255)
+    private fun alphaOf(color: Int, op: Float): Int =
+        ((color ushr 24) * op.coerceIn(0f, 1f)).toInt().coerceIn(0, 255)
+
+    private fun hasArabic(s: String): Boolean {
+        for (ch in s) if (ch.code in 0x0600..0x06FF || ch.code in 0x0750..0x077F || ch.code in 0xFB50..0xFEFF) return true
+        return false
+    }
 
     private fun textEntry(l: Layer): TextEntry {
-        val key = "${l.text}|${l.fontId}|${l.fontSize}|${l.w.toInt()}|${l.align}|${fonts.version}"
+        val key = "${l.text}|${l.fontId}|${l.fontSize}|${l.w.toInt()}|${l.align}|${l.letterSpacing}|${l.lineHeight}|${fonts.version}"
         textCache[key]?.let { return it }
         if (textCache.size > 80) textCache.clear()
         val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = l.fontSize
             typeface = fonts.typeface(l.fontId)
+            if (l.letterSpacing != 0f && !hasArabic(l.text)) letterSpacing = l.letterSpacing
         }
         val alignment = when (l.align) {
             0 -> Layout.Alignment.ALIGN_NORMAL
@@ -114,7 +129,7 @@ class Renderer(
             .setAlignment(alignment)
             .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_RTL)
             .setIncludePad(false)
-            .setLineSpacing(0f, 1.15f)
+            .setLineSpacing(0f, l.lineHeight.coerceIn(0.6f, 3f))
             .build()
         val entry = TextEntry(layout, tp)
         textCache[key] = entry
@@ -123,11 +138,39 @@ class Renderer(
 
     private fun drawText(canvas: Canvas, l: Layer) {
         val e = textEntry(l)
+        val h = e.layout.height.toFloat()
+        canvas.translate(-l.w / 2f, -h / 2f)
+        val bg = l.textBg.toInt()
+        if ((bg ushr 24) > 0) {
+            val pad = l.fontSize * 0.18f
+            fill.shader = null
+            fill.color = bg
+            fill.alpha = alphaOf(bg, opacity)
+            rect.set(-pad, -pad * 0.6f, l.w + pad, h + pad * 0.6f)
+            canvas.drawRoundRect(rect, pad, pad, fill)
+        }
         val c = l.color.toInt()
+        val hasShadow = l.shadowBlur > 0f
+        if (l.strokeW > 0f) {
+            val sc = l.strokeColor.toInt()
+            e.paint.style = Paint.Style.STROKE
+            e.paint.strokeWidth = l.strokeW
+            e.paint.strokeJoin = Paint.Join.ROUND
+            e.paint.color = sc
+            e.paint.alpha = alphaOf(sc, opacity)
+            if (hasShadow) e.paint.setShadowLayer(l.shadowBlur, 0f, l.shadowBlur * 0.3f, l.shadowColor.toInt()) else e.paint.clearShadowLayer()
+            e.layout.draw(canvas)
+            e.paint.style = Paint.Style.FILL
+            e.paint.clearShadowLayer()
+        } else if (hasShadow) {
+            e.paint.setShadowLayer(l.shadowBlur, 0f, l.shadowBlur * 0.3f, l.shadowColor.toInt())
+        } else {
+            e.paint.clearShadowLayer()
+        }
         e.paint.color = c
         e.paint.alpha = alphaOf(c, opacity)
-        canvas.translate(-l.w / 2f, -e.layout.height / 2f)
         e.layout.draw(canvas)
+        e.paint.clearShadowLayer()
     }
 
     private fun drawShape(canvas: Canvas, l: Layer) {
@@ -142,8 +185,40 @@ class Renderer(
             fill.color = c1
             fill.alpha = alphaOf(c1, opacity)
         }
+        fill.style = Paint.Style.FILL
+        if (l.shadowBlur > 0f) fill.setShadowLayer(l.shadowBlur, 0f, l.shadowBlur * 0.3f, l.shadowColor.toInt())
         canvas.drawPath(path, fill)
+        fill.clearShadowLayer()
         fill.shader = null
+        if (l.strokeW > 0f) {
+            val sc = l.strokeColor.toInt()
+            fill.style = Paint.Style.STROKE
+            fill.strokeWidth = l.strokeW
+            fill.strokeJoin = Paint.Join.ROUND
+            fill.color = sc
+            fill.alpha = alphaOf(sc, opacity)
+            canvas.drawPath(path, fill)
+            fill.style = Paint.Style.FILL
+        }
+    }
+
+    private fun filterFor(l: Layer): ColorMatrixColorFilter? {
+        if (l.bright == 0f && l.contrast == 1f && l.sat == 1f) return null
+        val cm = ColorMatrix()
+        cm.setSaturation(l.sat)
+        val c = l.contrast
+        val t = 255f * l.bright + 128f * (1f - c)
+        cm.postConcat(
+            ColorMatrix(
+                floatArrayOf(
+                    c, 0f, 0f, 0f, t,
+                    0f, c, 0f, 0f, t,
+                    0f, 0f, c, 0f, t,
+                    0f, 0f, 0f, 1f, 0f,
+                )
+            )
+        )
+        return ColorMatrixColorFilter(cm)
     }
 
     private fun drawImage(canvas: Canvas, l: Layer) {
@@ -153,6 +228,7 @@ class Renderer(
         val bmp = imageProvider(l.imagePath)
         if (bmp == null) {
             fill.shader = null
+            fill.style = Paint.Style.FILL
             fill.color = 0x33808080
             canvas.drawRect(rect, fill)
             return
@@ -167,8 +243,9 @@ class Renderer(
             ((bw + sw) / 2f).toInt(), ((bh + sh) / 2f).toInt(),
         )
         bmpPaint.alpha = (255 * opacity.coerceIn(0f, 1f)).toInt()
+        bmpPaint.colorFilter = filterFor(l)
+        val r = min(l.w, l.h) * l.corner.coerceIn(0f, 0.5f)
         if (l.corner > 0.001f) {
-            val r = min(l.w, l.h) * l.corner.coerceIn(0f, 0.5f)
             canvas.save()
             path.reset()
             path.addRoundRect(rect, r, r, Path.Direction.CW)
@@ -177,6 +254,17 @@ class Renderer(
             canvas.restore()
         } else {
             canvas.drawBitmap(bmp, src, rect, bmpPaint)
+        }
+        bmpPaint.colorFilter = null
+        if (l.strokeW > 0f) {
+            val sc = l.strokeColor.toInt()
+            fill.shader = null
+            fill.style = Paint.Style.STROKE
+            fill.strokeWidth = l.strokeW
+            fill.color = sc
+            fill.alpha = alphaOf(sc, opacity)
+            canvas.drawRoundRect(rect, r, r, fill)
+            fill.style = Paint.Style.FILL
         }
     }
 }

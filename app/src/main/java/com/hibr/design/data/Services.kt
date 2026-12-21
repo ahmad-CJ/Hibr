@@ -1,6 +1,7 @@
 package com.hibr.design.data
 
 import android.content.Context
+import kotlinx.coroutines.launch
 
 /** نقطة وصول بسيطة للخدمات المشتركة في التطبيق. */
 object Services {
@@ -26,5 +27,6 @@ object Services {
         Entitlements.init(app)
         ready = true
         Thread { com.hibr.design.engine.IconStore.load(app) }.start()
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { fonts.refreshCatalog() }
     }
 }

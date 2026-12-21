@@ -39,6 +39,26 @@ data class Layer(
     val animLoop: String = "none",
     val animDelay: Float = 0f,
     val animDur: Float = 0.8f,
+    // ---- إدارة الطبقات ----
+    val hidden: Boolean = false,
+    val locked: Boolean = false,
+    val flipX: Boolean = false,
+    // ---- أدوات النص ----
+    /** تباعد الحروف بوحدة em (للنص اللاتيني فقط حتى لا ينقطع اتصال الحروف العربية). */
+    val letterSpacing: Float = 0f,
+    val lineHeight: Float = 1.15f,
+    /** 0 = بدون ظل. بخلاف ذلك نصف قطر التمويه بوحدات المستند. */
+    val shadowBlur: Float = 0f,
+    val shadowColor: Long = 0x99000000,
+    /** سماكة الحدّ الخارجي للنص أو الشكل. 0 = بدون. */
+    val strokeW: Float = 0f,
+    val strokeColor: Long = 0xFF000000,
+    /** خلفية خلف النص (0 = بدون) */
+    val textBg: Long = 0x00000000,
+    // ---- تعديلات الصور ----
+    val bright: Float = 0f,
+    val contrast: Float = 1f,
+    val sat: Float = 1f,
 )
 
 @Serializable
@@ -67,6 +87,30 @@ object DocSizes {
     val POST = 1080 to 1080
     val LANDSCAPE = 1920 to 1080
     val A4 = 1240 to 1754
+
+    class Preset(val id: String, val ar: String, val en: String, val w: Int, val h: Int)
+
+    /** مقاسات جاهزة شائعة للمصممين. */
+    val presets = listOf(
+        Preset("story", "ستوري / ريلز / تيك توك", "Story / Reels / TikTok", 1080, 1920),
+        Preset("post", "منشور مربع", "Square post", 1080, 1080),
+        Preset("portrait", "منشور إنستغرام عمودي", "Instagram portrait", 1080, 1350),
+        Preset("landscape", "عرض أفقي 16:9", "Landscape 16:9", 1920, 1080),
+        Preset("yt_thumb", "صورة يوتيوب المصغّرة", "YouTube thumbnail", 1280, 720),
+        Preset("yt_banner", "غلاف قناة يوتيوب", "YouTube banner", 2560, 1440),
+        Preset("fb_cover", "غلاف فيسبوك", "Facebook cover", 1640, 624),
+        Preset("x_header", "غلاف X / تويتر", "X / Twitter header", 1500, 500),
+        Preset("linkedin", "غلاف لينكدإن", "LinkedIn banner", 1584, 396),
+        Preset("pin", "بنترست", "Pinterest pin", 1000, 1500),
+        Preset("a4", "A4 عمودي", "A4 portrait", 1240, 1754),
+        Preset("a4_land", "A4 أفقي (شهادة)", "A4 landscape (certificate)", 1754, 1240),
+        Preset("a5", "A5 (فلاير)", "A5 (flyer)", 874, 1240),
+        Preset("poster", "بوستر A3", "A3 poster", 1754, 2480),
+        Preset("card", "بطاقة أعمال", "Business card", 1050, 600),
+        Preset("invite", "بطاقة دعوة", "Invitation card", 1050, 1500),
+        Preset("slide", "عرض تقديمي", "Presentation slide", 1920, 1080),
+        Preset("logo", "شعار", "Logo", 1000, 1000),
+    )
 }
 
 fun blankDoc(name: String, size: Pair<Int, Int>): Doc =

@@ -40,6 +40,7 @@ import com.hibr.design.R
 import com.hibr.design.data.AdManager
 import com.hibr.design.data.BillingManager
 import com.hibr.design.data.Entitlements
+import com.hibr.design.data.Lang
 import com.hibr.design.ui.findActivity
 import com.hibr.design.ui.openUrl
 import com.hibr.design.ui.sendEmail
@@ -53,6 +54,7 @@ import com.hibr.design.ui.theme.TextLo
 fun SettingsScreen(onBack: () -> Unit, onPremium: () -> Unit) {
     val ctx = LocalContext.current
     var showLicenses by remember { mutableStateOf(false) }
+    var showLang by remember { mutableStateOf(false) }
     val version = remember {
         try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (_: Exception) { "" }
     }
@@ -82,12 +84,16 @@ fun SettingsScreen(onBack: () -> Unit, onPremium: () -> Unit) {
                     AdManager.showPrivacyOptions(act)
                 }
             }
+            SettingRow(label = stringResource(R.string.language), sub = langName(Lang.get(ctx))) { showLang = true }
             SettingRow(label = stringResource(R.string.privacy)) { ctx.openUrl(Config.PRIVACY_URL) }
             SettingRow(label = stringResource(R.string.terms)) { ctx.openUrl(Config.TERMS_URL) }
             SettingRow(label = stringResource(R.string.contact_support), sub = Config.SUPPORT_EMAIL) { ctx.sendEmail(Config.SUPPORT_EMAIL) }
             SettingRow(label = stringResource(R.string.licenses), sub = stringResource(R.string.licenses_sub)) { showLicenses = true }
             if (Entitlements.isDebug(ctx)) {
-                Row(
+                SettingRow(label = "Ad Inspector", sub = AdManager.status()) {
+                    ctx.findActivity()?.let { a -> com.google.android.gms.ads.MobileAds.openAdInspector(a) { } }
+                }
+                SettingRow(
                     label = stringResource(R.string.debug_unlock), sub = stringResource(R.string.debug_unlock_sub),
                     trailing = {
                         Switch(checked = Entitlements.debugUnlock, onCheckedChange = { Entitlements.setDebugUnlock(ctx, it) })
@@ -99,6 +105,32 @@ fun SettingsScreen(onBack: () -> Unit, onPremium: () -> Unit) {
                 modifier = Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.labelMedium,
             )
         }
+    }
+    if (showLang) {
+        AlertDialog(
+            onDismissRequest = { showLang = false },
+            containerColor = Ink1,
+            title = { Text(stringResource(R.string.language), color = TextHi) },
+            text = {
+                Column {
+                    for ((code, name) in listOf("system" to stringResource(R.string.lang_system), "ar" to "العربية", "en" to "English")) {
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                showLang = false
+                                if (Lang.get(ctx) != code) {
+                                    Lang.save(ctx, code)
+                                    ctx.findActivity()?.recreate()
+                                }
+                            }.padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(name, color = if (Lang.get(ctx) == code) Rose else TextHi, style = MaterialTheme.typography.titleSmall)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showLang = false }) { Text(stringResource(R.string.cancel), color = TextLo) } },
+        )
     }
     if (showLicenses) {
         AlertDialog(
@@ -133,4 +165,11 @@ private fun SettingRow(
         }
         trailing?.invoke()
     }
+}
+
+@Composable
+private fun langName(code: String): String = when (code) {
+    "ar" -> "العربية"
+    "en" -> "English"
+    else -> stringResource(R.string.lang_system)
 }
